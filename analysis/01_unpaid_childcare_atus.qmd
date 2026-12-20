@@ -55,6 +55,7 @@ The survey-summary helpers used throughout this notebook are defined once in `R/
 The data is loaded into the program to prepare for analyses.
 
 ```{r}
+#| output: false
 # R automatically decompresses .gz files
 # ATUS raw extract downloaded from IPUMS-ATUS. Place the file at
 # data/raw/atus_ipums.csv.gz (see data/raw/README.md for how to recreate
@@ -359,6 +360,7 @@ table(design_main$variables$YEAR)
 ## Check NAs after filter and building
 
 ```{r}
+#| output: false
 sort(colSums(is.na(design_main$variables)), decreasing = TRUE)
 
 sum(is.na(design_main$variables))
@@ -483,7 +485,7 @@ under5_by_race <- under5_by_race_est |>
     pct_under5 = `I(under5_hh)TRUE` * 100,
     se_under5  = se2 * 100
   )
-under5_by_race
+
 # Within under-5 households of each race: % who are primary caregivers
 primary_by_race_est <- svyby(
   ~I(primary_caregiver),
@@ -547,6 +549,7 @@ svymean(~factor(sex_category), design_under5, na.rm = TRUE)
 Baseline descriptive: all adults providing childcare with children under 18
 
 ```{r}
+#| output: false
 #Weighted means
 svymean(~cc_total_hr, design_main, na.rm = TRUE) #Clean headline number
 svymean(~cc_primary_hr + cc_secondary_hr + cc_total_hr, design_main, na.rm = TRUE)
@@ -561,6 +564,7 @@ svymean(~cc_total_hr,  design_caregivers, na.rm = TRUE)
 Restricted to those with particular caregiving flags. Those parents with young kids that are not in school or other care options.
 
 ```{r}
+#| output: false
 #Proportion of households with under 5 child
 prop_un5 <- svymean(~under5_hh, design_main)
 
@@ -610,6 +614,7 @@ prop_prim
 We can also ask among primary caregivers, what share worked today?
 
 ```{r}
+#| output: false
 svymean(~work_today, subset(design_main,  primary_caregiver))
 ```
 
@@ -647,6 +652,7 @@ svymean(~sex_category, design_work_multitask,  na.rm = TRUE)
 **Caregiving Hours by Sex**
 
 ```{r}
+#| output: false
 #Average childcare hours among all females
 avg_hr_under5 <- svyby(~cc_total_hr, ~sex_category, design_under5, svymean,  na.rm = TRUE)
 avg_hr_under5
@@ -699,6 +705,7 @@ kable(
 **Hours of Childcare Among Employed Primary Caregivers by Sex**
 
 ```{r}
+#| output: false
 hours_empcaregiver_sex <- svyby(
   ~ cc_total_hr,
   ~ sex_category,
@@ -775,6 +782,7 @@ kable(
 **Race/Ethnicity Composition of Caregivers**
 
 ```{r}
+#| output: false
 comp_race <- bind_rows(
   get_comp_row(design_under5,           "Under-5 Households",  "2018-2019 & 2021-2024"),
   get_comp_row(design_primary,          "Primary Caregivers",  "2018-2019 & 2021-2024"),
@@ -800,6 +808,7 @@ svyby(~cc_total_hr, ~race_cat, design_primary_employed, svymean)
 **Sex Composition within Race/Ethnicity**
 
 ```{r}
+#| output: false
 #Proportion females among under - 5 households, by race/ethnicity
 svyby(~sex_category, ~race_cat, design_under5, svymean, na.rm = TRUE)
 
@@ -1066,6 +1075,7 @@ svymean(~factor(faminc_cat), design_under5, na.rm = TRUE)
 **Hours of Childcare by Income (among primary caregivers)**
 
 ```{r}
+#| output: false
 hrs_primary_inc <- svyby(
   ~cc_total_hr,
   ~faminc_cat,
@@ -1085,6 +1095,7 @@ hrs_primary_inc
 **Income Distribution within Each Race (under-5 households)**
 
 ```{r}
+#| output: false
 race_income_comp <- svyby(
   ~factor(faminc_cat),
   ~race_cat,
@@ -1118,6 +1129,7 @@ race_income_comp_tb
 **Childcare Hours by Race and Income (primary caregivers)**
 
 ```{r}
+#| output: false
 hrs_race_inc_primary <- svyby(
   ~cc_total_hr,
   ~race_cat + faminc_cat,
@@ -1137,6 +1149,7 @@ hrs_race_inc_primary
 **Share of Primary Caregivers by Race and Income**
 
 ```{r}
+#| output: false
 primary_race_inc <- svyby(
   ~primary_caregiver,
   ~race_cat + faminc_cat,
@@ -1168,6 +1181,7 @@ table(design_under5$variables$primary_caregiver, useNA = "ifany")
 ```
 
 ```{r}
+#| output: false
 # Restrict to primary caregivers in under-5 households
 design_primary_under5 <- subset(design_under5, primary_caregiver == TRUE)
 design_primary_under5
@@ -1224,6 +1238,7 @@ sapply(
 This is the main model. It estimates daily childcare hours by sex while adjusting for race/ethnicity, family income, and whether the respondent worked on the diary day.
 
 ```{r}
+#| output: false
 atus_reg_hours <- svyglm(
   cc_total_hr ~ female + race_cat + faminc_cat + work_today,
   design = design_under5,
@@ -1241,6 +1256,7 @@ summary(atus_reg_hours)
 Comparing this model with Model 1 shows how much of the income gap in childcare hours is explained by employment status.
 
 ```{r}
+#| output: false
 atus_reg_hours_nowork <- svyglm(
   cc_total_hr ~ female + race_cat + faminc_cat,
   design = design_under5,
@@ -1250,11 +1266,12 @@ atus_reg_hours_nowork <- svyglm(
 summary(atus_reg_hours_nowork)
 ```
 
-Income differences in childcare hours become much smaller once employment is added, which suggests employment, not income itself, is the main factor shaping how much childcare time adults provide.
+Without employment in the model, women provide about 2.7 more hours of childcare per day than men; adding employment reduces the gap to about 1.7 hours. Part of the gender gap therefore reflects women being less likely to do paid work on the diary day, but a substantial gap remains after accounting for it. Family income is not a significant predictor of childcare hours in either model, which suggests employment, not income itself, is the main factor shaping how much childcare time adults provide.
 
 **Model 3: Childcare hours among primary caregivers only**
 
 ```{r}
+#| output: false
 atus_reg_hours_primary <- svyglm(
   cc_total_hr ~ female + race_cat + work_today + faminc_cat,
   design = design_primary,
@@ -1262,6 +1279,81 @@ atus_reg_hours_primary <- svyglm(
 )
 
 summary(atus_reg_hours_primary)
+```
+
+**Regression Results: Daily Childcare Hours**
+
+The table below compares the three models side by side. Each cell shows the coefficient (change in daily childcare hours) with its replicate-weight standard error in parentheses.
+
+```{r}
+#| label: tbl-regression
+# Put the three models into one table: coefficient (SE) with significance stars
+models <- list(
+  "Model 1: Under-5 households" = atus_reg_hours,
+  "Model 2: Without employment" = atus_reg_hours_nowork,
+  "Model 3: Primary caregivers" = atus_reg_hours_primary
+)
+
+fmt_model <- function(model, name) {
+  broom::tidy(model) |>
+    dplyr::mutate(
+      stars = dplyr::case_when(
+        p.value < 0.001 ~ "***",
+        p.value < 0.01  ~ "**",
+        p.value < 0.05  ~ "*",
+        TRUE            ~ ""
+      ),
+      cell = sprintf("%.2f%s (%.2f)", estimate, stars, std.error)
+    ) |>
+    dplyr::select(term, cell) |>
+    dplyr::rename(!!name := cell)
+}
+
+reg_tbl <- Reduce(
+  function(x, y) dplyr::full_join(x, y, by = "term"),
+  Map(fmt_model, models, names(models))
+)
+
+# Readable term labels
+reg_tbl <- reg_tbl |>
+  dplyr::mutate(
+    term = dplyr::case_when(
+      term == "(Intercept)"    ~ "Intercept",
+      term == "femaleTRUE"     ~ "Female",
+      term == "work_todayTRUE" ~ "Worked on diary day",
+      TRUE ~ term
+    ),
+    term = sub("^race_cat", "Race/ethnicity: ", term),
+    # Drop the dollar ranges from income labels (two "$" signs render as math
+    # in HTML); the ranges are listed in the table footnote instead
+    term = sub("^faminc_cat(\\w+).*$", "Family income: \\1", term)
+  )
+
+# Add sample sizes
+n_row <- as.data.frame(
+  c(list(term = "Observations"), lapply(models, function(m) format(nobs(m), big.mark = ","))),
+  check.names = FALSE
+)
+reg_tbl <- dplyr::bind_rows(reg_tbl, n_row)
+reg_tbl[is.na(reg_tbl)] <- ""
+
+ref_race <- levels(design_under5$variables$race_cat)[1]
+
+kable(
+  reg_tbl,
+  col.names = c("", names(models)),
+  caption   = "Survey-weighted linear regression of daily childcare hours (ATUS 2018-2019 & 2021-2024)",
+  align     = c("l", "r", "r", "r")
+) |>
+  kable_styling(full_width = FALSE) |>
+  footnote(
+    general = paste0(
+      "Standard errors in parentheses, based on 160 successive-difference replicate weights. ",
+      "Reference groups: male, ", ref_race, ", low family income, did not work on diary day. ",
+      "Family income groups: low = under 40,000 dollars, middle = 40,000 to 99,999, high = 100,000 or more. ",
+      "* p < 0.05, ** p < 0.01, *** p < 0.001."
+    )
+  )
 ```
 
 # Visualizations
@@ -1662,6 +1754,7 @@ ggsave(file.path(fig_dir, "fig1.png"), width = 6.5, height = 3.0, dpi = 300)
 **Distribution of Primary Caregivers by Sex, Worked Today, and Employed**
 
 ```{r}
+#| output: false
 sex_comp_roles <- bind_rows(
   get_sex_comp(design_under5,           "Under-5 Households"),
   get_sex_comp(design_primary,          "Primary Caregivers"),
