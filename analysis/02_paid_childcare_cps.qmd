@@ -118,9 +118,9 @@ cps <- cps |>
     
     #Recode race/ethnicity
     hispanic_any = case_when(
-      HISPAN == 0 | HISPAN == 100 ~ 0L,
-      HISPAN > 0 & HISPAN < 900   ~ 1L,
-      TRUE                        ~ NA_integer_
+      HISPAN == 0                  ~ 0L,
+      HISPAN >= 0 & HISPAN < 900   ~ 1L,
+      TRUE                         ~ NA_integer_
     ),
     white_nh  = ifelse(hispanic_any == 0L & RACE == 100, 1L, 0L),
     black_nh  = ifelse(hispanic_any == 0L & RACE == 200, 1L, 0L),
@@ -195,6 +195,9 @@ cps <- cps |>
 table(cps$sex_category, useNA = "ifany")
 
 ```
+```{r}
+table(cps$hispanic_any)
+```
 
 **Filter to Workers Aged 16 and Older with Positive Wages**
 
@@ -206,18 +209,40 @@ cps_workers <- cps |>
     wage_annual = ifelse(INCWAGE > 0, INCWAGE, NA_real_)
   ) |>
   
-  #Filter to age > 16
+  #Filter to age 16 and older
   filter(
     AGE >= 16,
     employed,
     !is.na(wage_annual)
   )
-
 cps_workers <- cps_workers |>
   mutate(
-    full_time = UHRSWORKT >= 35
+# Hours status: keep "hours vary" (997) as its own group instead of dropping it
+    hours_status = case_when(
+      UHRSWORKT == 997 ~ "Hours vary",
+      UHRSWORKT >= 35 & UHRSWORKT < 997 ~ "Full-time",
+      UHRSWORKT < 35   ~ "Part-time",
+      TRUE             ~ NA_character_
+    ),
+    hours_status = factor(hours_status, levels = c("Full-time", "Part-time", 
+                                                   "Hours vary")),
+    
+    # 997 = hours vary, 999 = not in universe; treat as missing
+    UHRSWORKT = ifelse(UHRSWORKT %in% c(997, 999), NA_real_, UHRSWORKT),
+    full_time = UHRSWORKT >= 35,
+
+    # Combine small race groups for the within-childcare model
+    race_cat4 = case_when(
+      race_cat %in% c("Asian/Pacific Islander", "Native American",
+                      "Other/Multiracial") ~ "Other",
+      TRUE ~ as.character(race_cat)
+    ),
+    race_cat4 = factor(race_cat4, levels = c("White", "Black", "Hispanic", "Other"))
   )
 cps_workers
+
+#
+table(cps_workers$hours_status, useNA = "ifany")
 ```
 
 # Build Survey Designs
@@ -272,6 +297,11 @@ sex_comp
 ```
 
 **Race/Ethnicity Composition by Occupation**
+
+```{r}
+table(cps_workers$race_cat[cps_workers$childcare_worker], useNA = "ifany")
+```
+
 
 ```{r}
 #| output: false
@@ -343,7 +373,7 @@ Preliminary
 ```{r}
 
 cps_reg <- svyglm(
-  wage_annual ~ occ_group + sex_category + race_cat + full_time + AGE,
+  wage_annual ~ occ_group + sex_category + race_cat + hours_status + AGE,
   design = design_cps
 )
 
@@ -355,7 +385,7 @@ summary(cps_reg)
 
 ```{r}
 cps_reg_int <- svyglm(
-  wage_annual ~ occ_group * sex_category + race_cat + full_time + AGE,
+  wage_annual ~ occ_group * sex_category + race_cat + hours_status + AGE,
   design = design_cps
 ) 
 
@@ -367,6 +397,17 @@ levels(design_cps$variables$sex_category)
 levels(design_cps$variables$race_cat)
 class(design_cps$variables$full_time)
 
+```
+**Wages Within Childcare Workers (n = 325)**
+Asian/Pacific Islander, Native American, and Other/Multiracial childcare workers are combined into one group (n = 27) because of small sample sizes; that group's estimate is not interpreted.
+
+```{r}
+cps_reg_cc <- svyglm(
+  wage_annual ~ sex_category + race_cat4 + hours_status + AGE,
+  design = subset(design_cps, occ_group == "Childcare Workers")
+)
+
+summary(cps_reg_cc)
 ```
 
 # Summary Table
@@ -435,8 +476,8 @@ cps_table
 cps_table_display <- cps_table |>
   mutate(
     # pretty formatting
-    mean_wage_fmt = sprintf("$%s", format(round(mean_wage, 0), big.mark = ",")),
-    se_wage_fmt   = sprintf("$%s", format(round(se_wage,   0), big.mark = ",")),
+    mean_wage_fmt    = sprintf("$%s", format(round(mean_wage, 0), big.mark = ",")),
+    se_wage_fmt      = sprintf("$%s", format(round(se_wage,   0), big.mark = ",")),
     pct_female_fmt   = sprintf("%.1f%%", pct_female),
     pct_male_fmt     = sprintf("%.1f%%", pct_male),
     pct_fulltime_fmt = sprintf("%.1f%%", pct_fulltime)
