@@ -13,11 +13,17 @@ execute:
 editor: visual
 ---
 
+# About This Notebook
+
+This notebook is one of two analysis notebooks in my Women in Leadership fellowship project on the undervaluation of childcare. It covers paid childcare using the 2023 CPS Annual Social and Economic Supplement (ASEC) from IPUMS. The companion notebook (`01_unpaid_childcare_atus.qmd`) covers unpaid childcare using ATUS data and must be run first, because this notebook reads its saved primary-caregiver hours. Shared packages, constants, and helper functions live in `R/setup.R`. The raw IPUMS extract is not included, per IPUMS terms of use; `data/raw/README.md` describes how to recreate it.
+
+Full project repository: https://github.com/katmrodriguez/Childcare-Undervaluation-Analysis
+
 # Introduction
 
-Childcare is an undervalued service in both unpaid (household labor) and paid work (childcare workforce). Both are closely connected, families supply time, while the childcare industry supplies services. The objective of this project is to estimate the dollar value of unpaid childcare and measure it against market pay for childcare workers, demonstrating that childcare is undervalued both within households and the childcare industry.
+Childcare is an undervalued service in both unpaid (household labor) and paid work (childcare workforce). The two are closely connected: families supply time, while the childcare industry supplies services. The objective of this project is to estimate the dollar value of unpaid childcare and measure it against market pay for childcare workers, demonstrating that childcare is undervalued both within households and the childcare industry.
 
-**Research Question 2 (comparative)** Among paid childcare workers, how do wages compare to similar occupations (Preschool teachers, Home and Health Aides)? What is the gender composition and race/ethnicity profile of unpaid and paid childcare work?
+**Research Question 2 (comparative)** How do wages for paid childcare workers compare to preschool/kindergarten teachers and all other occupations? What are the sex and race/ethnicity profiles of the paid childcare workforce, and how large are gender and racial wage gaps, both across all workers and within childcare?
 
 # Setup
 
@@ -77,7 +83,7 @@ cps <- cps_raw |>
     select(
       YEAR, ASECWT, ASECFLAG, matches("^REPWTP[0-9]+$"),
       AGE, SEX, RACE, HISPAN, EDUC,
-      EMPSTAT, OCC, INCWAGE, UHRSWORKT,
+      EMPSTAT, OCC, INCWAGE, UHRSWORKT
   )
 
 dim(cps)
@@ -87,6 +93,7 @@ summary(cps$INCWAGE)
 **Save an .rds Version for Faster Reloads**
 
 ```{r}
+dir.create(here::here("data", "processed"), showWarnings = FALSE, recursive = TRUE)
 saveRDS(cps, here::here("data", "processed", "cps_2023_childcare.rds"))
 ```
 
@@ -117,10 +124,13 @@ cps <- cps |>
     male   = (sex_category == "Male"),
     
     #Recode race/ethnicity
+    #IPUMS CPS HISPAN codes: 0 = Not Hispanic; 100-612 = Hispanic origin groups
+    #(100 = Mexican, 200 = Puerto Rican, 300 = Cuban, etc.). Note these differ
+    #from IPUMS ATUS, where 100 = Not Hispanic.
     hispanic_any = case_when(
-      HISPAN == 0                  ~ 0L,
-      HISPAN >= 0 & HISPAN < 900   ~ 1L,
-      TRUE                         ~ NA_integer_
+      HISPAN == 0                 ~ 0L,
+      HISPAN > 0 & HISPAN < 900   ~ 1L,
+      TRUE                        ~ NA_integer_
     ),
     white_nh  = ifelse(hispanic_any == 0L & RACE == 100, 1L, 0L),
     black_nh  = ifelse(hispanic_any == 0L & RACE == 200, 1L, 0L),
@@ -152,13 +162,11 @@ cps <- cps |>
     #Recode occupation groups
     childcare_worker  = (OCC == 4600),
     pre_kinder_teach  = (OCC == 2300),
-    #home_health_aide  = (OCC %in% c(3601,3602)), #not needed for this project, but could be added back in if we want to expand to other care occupations
     
     #Collapsed occupation category
     occ_group = case_when(
       childcare_worker  ~ "Childcare Workers",
       pre_kinder_teach  ~ "Preschool/ K Teachers",
-      #home_health_aide  ~ "Home Health & Personal Care Aides", removing home health aides for this project to focus on childcare occupations, but could be added back in if we want to expand to other care occupations
       TRUE              ~ "All Other Occupations"
     ),
     
@@ -185,7 +193,6 @@ cps <- cps |>
       levels = c(
         "Childcare Workers",
         "Preschool/ K Teachers",
-        #"Home Health & Personal Care Aides", removing for now
         "All Other Occupations"
     )
   )
@@ -195,8 +202,11 @@ cps <- cps |>
 table(cps$sex_category, useNA = "ifany")
 
 ```
+
+**Check the Hispanic recode** (expected: 0 = 115,991 not Hispanic; 1 = 30,142 Hispanic)
+
 ```{r}
-table(cps$hispanic_any)
+table(cps$hispanic_any, useNA = "ifany")
 ```
 
 **Filter to Workers Aged 16 and Older with Positive Wages**
@@ -241,7 +251,8 @@ cps_workers <- cps_workers |>
   )
 cps_workers
 
-#
+#Check hours categories: about 5% of workers report hours that vary (997).
+#They are kept as their own group in the regressions instead of being dropped.
 table(cps_workers$hours_status, useNA = "ifany")
 ```
 
@@ -257,11 +268,6 @@ design_cps <- svrepdesign(
   mse              = TRUE
 )
 
-design_cps <- update(
-  design_cps,
-  full_time = cps_workers$full_time
-)
-
 # Mean wages by occupation & race, full-time only
 svyby(
   ~wage_annual,
@@ -272,7 +278,7 @@ svyby(
 )
 ```
 
-## Check Nas after filter
+## Check Missing Values After Filtering
 
 ```{r}
 sort(colSums(is.na(design_cps$variables)), decreasing = TRUE)
@@ -298,10 +304,11 @@ sex_comp
 
 **Race/Ethnicity Composition by Occupation**
 
+Unweighted sample size of childcare workers by race/ethnicity (used to decide which groups can be estimated separately):
+
 ```{r}
 table(cps_workers$race_cat[cps_workers$childcare_worker], useNA = "ifany")
 ```
-
 
 ```{r}
 #| output: false
@@ -334,7 +341,12 @@ mean_wage_occ <- svyby(
   design_cps,
   svymean,
   na.rm = TRUE
-)
+) |>
+  as.data.frame() |>
+  mutate(
+    mean_wage = wage_annual,
+    se_wage   = se
+  )
 mean_wage_occ
 ```
 
@@ -348,7 +360,12 @@ mean_wage_sex <- svyby(
   design_cps,
   svymean,
   na.rm = TRUE
-)
+) |>
+  as.data.frame() |>
+  mutate(
+    mean_wage = wage_annual,
+    se_wage   = se
+  )
 mean_wage_sex
 ```
 
@@ -368,20 +385,22 @@ mean_wage_r
 
 # Regression
 
-Preliminary
+All models are survey-weighted linear regressions of annual wage and salary income (calendar year 2022) on occupation group, sex, race/ethnicity, hours status, and age. Hours status has three levels (full-time, part-time, hours vary) so that workers whose hours vary are not dropped.
+
+**Model 1: All workers**
 
 ```{r}
-
 cps_reg <- svyglm(
   wage_annual ~ occ_group + sex_category + race_cat + hours_status + AGE,
   design = design_cps
 )
 
 summary(cps_reg)
-
 ```
 
-**Add Sex x Occupation Interaction**
+**Interpretation:** Across all workers, after controlling for occupation group, hours, and age, men earn about \$16,000 more per year than comparable women. Black and Hispanic workers earn about \$17,000 and \$23,000 less than similar White workers. These race coefficients apply across all occupations; they do not estimate gaps within childcare specifically.
+
+**Model 2: Sex x occupation interaction**
 
 ```{r}
 cps_reg_int <- svyglm(
@@ -390,15 +409,12 @@ cps_reg_int <- svyglm(
 ) 
 
 summary(cps_reg_int)
-
-# Check the levels used in the model/design
-levels(design_cps$variables$occ_group)
-levels(design_cps$variables$sex_category)
-levels(design_cps$variables$race_cat)
-class(design_cps$variables$full_time)
-
 ```
-**Wages Within Childcare Workers (n = 325)**
+
+**Interpretation:** Childcare workers are the reference group, so the `sex_categoryMale` coefficient is the gender gap within childcare: about \$20,000. The interaction terms are not statistically significant, so the gender gap does not differ significantly across the three occupation groups.
+
+**Model 3: Wages within childcare workers only (n = 325)**
+
 Asian/Pacific Islander, Native American, and Other/Multiracial childcare workers are combined into one group (n = 27) because of small sample sizes; that group's estimate is not interpreted.
 
 ```{r}
@@ -409,6 +425,10 @@ cps_reg_cc <- svyglm(
 
 summary(cps_reg_cc)
 ```
+
+**Interpretation:** Within childcare, men earn about \$15,000 more than women. Black and Hispanic childcare workers do not earn less than White childcare workers (the Black estimate is near zero; the Hispanic estimate is slightly positive and only marginally significant, and the model does not control for state, so it is not emphasized). Together with the race composition results, this suggests that racial wage gaps arise mainly from which occupations workers hold: Hispanic workers make up about 26% of childcare workers compared with 18% of other occupations, concentrating workers of color in one of the lowest-paid occupations.
+
+**Limitation:** INCWAGE refers to the previous calendar year (2022), while OCC describes the current job. Some workers may have changed occupations between years; `OCCLY` (occupation last year) could be used in future revisions to align the two.
 
 # Summary Table
 
@@ -430,8 +450,6 @@ wage_occ <- svyby(
   )
 
 ## 2. Sex composition by occupation ----
-# (Using the structure you showed earlier:
-#  columns I(sex_category)Female, I(sex_category)Male, se1, se2)
 
 sex_occ <- svyby(
   ~ sex_category,
@@ -447,7 +465,7 @@ sex_occ <- svyby(
   ) |>
   select(occ_group, pct_female, pct_male)
 
-## 3. Full-time share by occupation ----
+## 3. Full-time share by occupation (among workers with known usual hours) ----
 ft_occ <- svyby(
   ~ full_time,
   ~ occ_group,
@@ -501,24 +519,29 @@ kable(
 
 # Visualizations
 
+```{r}
+# Output folder for figures
+fig_dir <- here::here("output", "figures")
+dir.create(fig_dir, showWarnings = FALSE, recursive = TRUE)
+
+# Race/ethnicity palette (same colors as the ATUS notebook); defined here only
+# if R/setup.R has not already defined it
+if (!exists("race_palette")) {
+  race_palette <- c(
+    "White"                  = "#2C3E50",
+    "Black"                  = "#0E7C6B",
+    "Hispanic"               = "#E69F00",
+    "Asian/Pacific Islander" = "#56B4E9",
+    "Native American"        = "#CC79A7",
+    "Other/Multiracial"      = "#A0A7AD"
+  )
+}
+```
+
 **Mean Wages by Occupation Plot**
 
 ```{r}
-mean_wage_occ <- svyby(
-  ~wage_annual,
-  ~occ_group,
-  design_cps,
-  svymean,
-  na.rm = TRUE
-)|> 
- data.frame()|>
-
- mutate(
-    mean_wage = wage_annual,
-    se_wage   = se
-  )
-mean_wage_occ
-
+# mean_wage_occ was created in the Descriptive Results section
 ggplot(mean_wage_occ, aes(x = occ_group, y = mean_wage, fill = occ_group)) +
   geom_col(width = 0.7, col = "gray40") +
   geom_errorbar(aes(ymin = mean_wage - 1.96 * se_wage, 
@@ -553,7 +576,7 @@ sex_comp_long <- sex_comp |>
   ) |>
   mutate(
     sex       = ifelse(grepl("Female", sex), "Female", "Male"),
-    sex       = factor(sex, levels = c("Male", "Female")),          # see note below
+    sex       = factor(sex, levels = c("Male", "Female")),          # Female listed first in legend
     occ_group = factor(occ_group, levels = rev(levels(occ_group))), # Childcare Workers on top
     share_pct = share * 100
   )
@@ -592,7 +615,7 @@ ggplot(sex_comp_long, aes(x = occ_group, y = share_pct, fill = sex)) +
     legend.position    = "bottom"
   )
 
-ggsave("fig6.png", width = 6.5, height = 3.0, dpi = 300)
+ggsave(file.path(fig_dir, "fig6.png"), width = 6.5, height = 3.0, dpi = 300)
 ```
 
 **Race/Ethnicity Composition by Occupation**
@@ -645,18 +668,7 @@ ggplot(race_comp_long, aes(x = occ_group, y = pct, fill = race)) +
 **Mean Wages by Occupation and Sex**
 
 ```{r}
-mean_wage_sex <- svyby(
-  ~wage_annual,
-  ~occ_group + sex_category,
-  design_cps,
-  svymean,
-  na.rm = TRUE
-)|>
-  mutate(
-    mean_wage = wage_annual,
-    se_wage   = se
-  )
-mean_wage_sex
+# mean_wage_sex was created in the Descriptive Results section
 ggplot(mean_wage_sex, aes(x = occ_group, y = mean_wage, fill = sex_category)) +
   geom_col(position = "dodge", col = "grey40") +
   geom_errorbar(aes(ymin = mean_wage - 1.96 * se_wage, 
@@ -698,13 +710,12 @@ atus_primary_hours <- readRDS(
   here::here("data", "processed", "atus_primary_hours.rds")
 )
 
-mean_cc_hrs_post <- atus_primary_hours$mean_cc_hrs
-se_cc_hrs_post   <- atus_primary_hours$se_cc_hrs
-as.numeric(mean_cc_hrs_post)
+mean_cc_hrs_post <- as.numeric(atus_primary_hours$mean_cc_hrs)
+se_cc_hrs_post   <- as.numeric(atus_primary_hours$se_cc_hrs)
 
-unique(mean_wage_occ$occ_group)
-
-#Implied annual value of unpaid childcare
+#Implied annual value of unpaid childcare: daily hours x hourly wage x 365.
+#ATUS diary days cover all days of the week, so the daily average is
+#annualized over 365 days.
 unpaid_val_annual <- mean_cc_hrs_post * childcare_rate * 365
 unpaid_val_annual
 
@@ -713,7 +724,6 @@ prek_annual       <- mean_wage_occ$mean_wage[mean_wage_occ$occ_group == "Prescho
 all_other_occ     <- mean_wage_occ$mean_wage[mean_wage_occ$occ_group == "All Other Occupations"] 
 
 
-unique(mean_wage_occ$occ_group)
 valuation_df <- tibble(
   group = c(
     "Unpaid Primary Caregiver (implied)",
@@ -736,24 +746,9 @@ valuation_df <- valuation_df |>
   )
 
 valuation_df
-
-# Color palette: unpaid highlighted, paid uniform
-val_colors <- c(
-  "Unpaid Primary Caregiver (implied)" = "#6C4B9E",   # highlight purple
-  "Childcare Workers (paid)"           = "#8FB3D9",   # uniform blue
-  "Preschool/ K Teachers (paid)"       = "#8FB3D9",   # uniform blue
-  "All Other Occupations (paid)"       = "#8FB3D9"    # uniform blue
-) 
-
 ```
 
-```{r}
-#| include: false
-# Quick check of occupation-group levels (not shown in the document).
-mean_wage_occ$occ_group
-```
-
-**Implied Annual Value of Unpaid Care**
+**Plot: Implied Annual Value of Unpaid Care vs. Paid Wages**
 
 ```{r}
 
@@ -807,5 +802,5 @@ ggplot(valuation_df, aes(x = group, y = annual_value_k, fill = group)) +
     legend.position    = "none"
   )
 
-ggsave("fig7.png", width = 6.5, height = 3.0, dpi = 300)
+ggsave(file.path(fig_dir, "fig7.png"), width = 6.5, height = 3.0, dpi = 300)
 ```

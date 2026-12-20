@@ -13,9 +13,15 @@ execute:
 editor: visual
 ---
 
+# About This Work Sample
+
+This notebook is one of two analysis notebooks in my Women in Leadership fellowship project on the undervaluation of childcare. It covers the unpaid childcare analysis using American Time Use Survey (ATUS) data from IPUMS. A companion notebook (`02_paid_childcare_cps.qmd`) covers paid childcare using CPS ASEC data. Shared packages, constants, and helper functions live in `R/setup.R` and `R/functions.R`. The raw IPUMS extract is not included, per IPUMS terms of use; `data/raw/README.md` describes how to recreate it.
+
+Full project repository: https://github.com/katmrodriguez/Childcare-Undervaluation-Analysis
+
 # Introduction
 
-Childcare is an undervalued service in both unpaid (household labor) and paid work (childcare workforce). Both are closely connected, families supply time, while the childcare industry supplies services. The objective of this project is to estimate the dollar value of unpaid childcare and measure it against market pay for childcare workers, demonstrating that childcare is undervalued both within households and the childcare industry.
+Childcare is an undervalued service in both unpaid (household labor) and paid work (childcare workforce). The two are closely connected: families supply time, while the childcare industry supplies services. The objective of this project is to estimate the dollar value of unpaid childcare and measure it against market pay for childcare workers, demonstrating that childcare is undervalued both within households and the childcare industry.
 
 **Research Question 1** What is the dollar value of unpaid childcare in families and what is the gender composition and socioeconomic background of unpaid/paid childcare work?
 
@@ -33,26 +39,16 @@ source(here::here("R", "functions.R"))
 
 **Survey Defaults**
 
-The code below is a global setting for the survey package in R. It controls what to do when a stratum has only one primary sampling unit (PSU) - dubbed "lonely PSU". In complex surveys, variance estimation usually relies on having at least two PSUs per stratum to estimate variability. When there's only one PSU in a stratum, standard formulas break down, so the package has to choose a strategy. For my project thus far, this option is not necessary since I am using replicate-weight designs and survey.lonely.psu matters for Taylor linearization designs (svydesign), not replicate - weight ones. The variance comes from my replicates. Nonetheless, it is included as of now in case I decide to create a svydesign object. If I end up building a CPS design using svydesign, then having this option is useful.
-
-"survey.lonely.psu" can be set to several values, but the common ones are:
-
-- "fail": throw an error when a lonely PSU is found.
-
-- "remove": drop lonely PSUs (you lose that data).
-
-- "certainty": treat lonely PSUs as certainty strata (variance contribution = 0 from that stratum).
-
-- "adjust": apply a small adjustment (essentially scaling up the variance from other strata to compensate).
+`R/setup.R` also sets `options(survey.lonely.psu = "adjust")`. This option only affects Taylor-linearization designs (`svydesign()`); the analysis below uses replicate-weight designs, where variance comes from the replicates, so it is kept only as a safeguard in case a `svydesign()` object is added later.
 
 **Helper Functions for Summaries**
 
 The survey-summary helpers used throughout this notebook are defined once in `R/functions.R` (sourced in the Setup chunk above) so that a single copy is maintained:
 
-- `get_mean_se_multi(formula, design, group_name, period)` — runs `svymean()` on one or more variables and returns a tidy data frame of means and SEs tagged with a group and period label.
-- `get_comp_row(design, group_label, period_label)` — sex + race/ethnicity composition for one design ("nh" = non-Hispanic).
-- `get_df_value(design, group_name, period, wage)` — mean childcare hours plus the implied daily and annual dollar valuation at a given hourly wage.
-- `get_sex_comp(design, role_label)` — sex composition (share + SE) for one design, labeled by role.
+- `get_mean_se_multi(formula, design, group_name, period)`: runs `svymean()` on one or more variables and returns a tidy data frame of means and SEs tagged with a group and period label.
+- `get_comp_row(design, group_label, period_label)`: sex + race/ethnicity composition for one design ("nh" = non-Hispanic).
+- `get_df_value(design, group_name, period, wage)`: mean childcare hours plus the implied daily and annual dollar valuation at a given hourly wage.
+- `get_sex_comp(design, role_label)`: sex composition (share + SE) for one design, labeled by role.
 
 # Load and Tidy Data
 
@@ -94,7 +90,7 @@ grep("^RWT", names(atus), value = TRUE)
 **Coerce Weights to Numeric**
 
 ```{r}
-atus <- atus %>%
+atus <- atus |>
   mutate(
     # main weights
     WT06 = suppressWarnings(as.numeric(WT06)),
@@ -132,6 +128,8 @@ atus <- atus |>
       YEAR >= 2021        ~ "2021-2024",
       TRUE ~ NA_character_
     ),
+    # 2020 is intentionally left out of the factor levels (it becomes NA):
+    # COVID-19 disrupted ATUS data collection, so 2020 is excluded from analysis
     period = factor(period, levels = c("2018-2019", "2021-2024"))
   )
 ```
@@ -267,11 +265,11 @@ atus <- atus |>
 
 **Important notes about replicate weights in ATUS:**
 
-- repweights = "RWT06\_\[1-9\]+": this argument identifies the replicate weight columns.
+- repweights = "RWT06\_\[0-9\]+": this argument identifies the replicate weight columns.
 
 - IPUMS ATUS gives 160 replicate weight variables for each main weight (RWT06_1 to RWT06_160 for WT06, and RWT20_1 to RWT20_160 for WT20).
 
-- Instead of listing all 160 by hand, we give a regular expression ("RWT06\_\[1-9\]+") that matches all those column names.
+- Instead of listing all 160 by hand, we give a regular expression ("RWT06\_\[0-9\]+") that matches all those column names.
 
 - The survey doc says repweights can be a regex string: it will automatically grab all columns whose names match it.
 
@@ -326,7 +324,7 @@ uses all of that information (weights + replicate structure) to give you:
 atus_wt06 <- atus |>
   filter(!is.na(WT06), YEAR != 2020)
 
-#Drop any remaining NA replicate weights (paranoid but safe)
+#Drop rows with any missing replicate weight so every replicate uses the same sample
 rwt06_cols <- grep("^RWT06_\\d+$", names(atus_wt06), value = TRUE)
 
 atus_wt06 <- atus_wt06 |>
@@ -369,25 +367,19 @@ sum(is.na(design_main$variables))
 
 ## Primary Caregivers
 
-I want to filter my data that looks at primary caregivers of children that are not in primary and secondary school nor other child care options. I explore this because I want to see how many primary caregivers are providing care to children that are not in school or other care options.
+This section identifies adults who provide intensive care to young children. Households whose youngest child is under 5 are used as a proxy for children who are not yet in kindergarten, since most children start school at age 5 or 6.
 
-### Methods include:
+### Definitions
 
-- Filtering for children under the age of 5. On average, most children attend kindergarten at the age of 5 or 6.
+1.  **Under-5 household:** the respondent lives with at least one child, and the youngest child is under age 5.
 
-- In addition to the above step, I will filter parents/guardians that received no paid work.
+2.  **Primary caregiver:** an adult in an under-5 household who reported at least 6 hours of total childcare (primary plus secondary) on the diary day.
 
-- Finally, I will filter for employees caregivers and those that and/or do housework, cooking, etc, while still being the sole caregiver.
+3.  **Employed primary caregiver:** a primary caregiver who also did paid work on the diary day.
 
-In summary we have essentially four groups:
+4.  **Non-employed primary caregiver:** a primary caregiver who did no paid work on the diary day.
 
-1.  Primary caregivers: all households with at least one child under 5 and caregiving \>= 6 hours
-
-2.  Employed primary caregivers: primary caregiver and worked today
-
-3.  Unemployed primary caregivers: primary caregiver and not worked today
-
-4.  Children under 5 with no paid work and/or are employed caregivers or do housework, cooking, etc.
+5.  **Multitasking caregiver:** a primary caregiver who reported any secondary childcare, meaning care provided while doing another activity such as cooking or housework.
 
 **Caregiver Flags Added to Designs**
 
@@ -465,17 +457,6 @@ design_main_empcaregiver <- subset(design_main, under5_hh & primary_caregiver
 ## Race/Ethnicity Composition of Caregiver Roles
 
 ```{r}
-# Race Proportions of full ATUS Sample
-svymean(~factor(race_cat), design_main)
-
-# Race Probability of being in an Under-5 Household
-svyby(~under5_hh, ~race_cat, design_main, svymean)
-
-# Race Probability of being a Primary Caregiver
-svyby(~primary_caregiver, ~race_cat, design_under5, svymean)
-
-
-##OR
 design_all <- design_main   # full adult sample, 2020 excluded
 
 #Race composition in full sample
@@ -601,10 +582,10 @@ prop_emp <- svymean(~employed_caregiver, design_main)
 #Average care hours for employed caregivers
 svymean(~cc_total_hr, design_primary_employed)
 
-#Proportion of unemployed caregivers
+#Proportion of non-employed primary caregivers
 svymean(~unemploy_primary_caregiver, design_main)
 
-#Average care hours for multitask caregivers
+#Average care hours for non-employed primary caregivers
 svymean(~cc_total_hr, design_unempcaregiver)
 
 #Proportion of multitaskers caregivers
@@ -682,10 +663,10 @@ We can also ask among female primary caregivers, what share worked today?
 ```{r}
 #| output: false
 #Female primary caregivers who worked today
-svymean(~work_today, subset(design_primary,  female,), na.rm = TRUE)
+svymean(~work_today, subset(design_primary, female), na.rm = TRUE)
 
 #Male primary caregivers who worked today
-svymean(~work_today, subset(design_primary, male,), na.rm = TRUE)
+svymean(~work_today, subset(design_primary, male), na.rm = TRUE)
 ```
 
 Code below is the same question as above , but a different output format.
@@ -709,8 +690,7 @@ emp_rate_primary_sex_table <- emp_rate_primary_sex |>
 
 kable(
   emp_rate_primary_sex_table,
-  caption = "Employment rate among primary caregivers (under-5 households, 
-  2018-2019 & 2021–2024), by sex",
+  caption = "Employment rate among primary caregivers (under-5 households, 2018-2019 & 2021-2024), by sex",
   align = c("l", "r", "r")
 ) |>
   kable_styling(full_width = FALSE)
@@ -769,7 +749,7 @@ emp_rate_primary_race_tb <- emp_rate_primary_race |>
 
 kable(
   emp_rate_primary_race_tb,
-  caption = "Employment Rate among Primary Caregivers (2021–2024), by Race/Ethnicity",
+  caption = "Employment Rate among Primary Caregivers (2018-2019 & 2021-2024), by Race/Ethnicity",
   align = c("l", "r", "r")
 ) |>
   kable_styling(full_width = FALSE)
@@ -785,7 +765,7 @@ emp_rate_prim_sex_race_tb <- emp_rate_prim_race_sex |>
 
 kable(
   emp_rate_prim_sex_race_tb,
-  caption = "Employment Rate among Primary Caregivers (2021–2024), by Race/Ethnicity and Gender",
+  caption = "Employment Rate among Primary Caregivers (2018-2019 & 2021-2024), by Race/Ethnicity and Gender",
   align = c("l", "r", "r")
 ) |>
   kable_styling(full_width = FALSE)
@@ -870,7 +850,7 @@ svyby(~female, ~race_cat, subset(design_main,  employed_caregiver),
 **Key Statistics by Period and Caregiver Role**
 
 ```{r}
-#Design: under-5 households, 2021-2024
+#Design: under-5 households, 2018-2019 & 2021-2024 (pooled)
 des_under5 <- subset(design_main, under5_hh)
 
 #Helper to extract mean & SE for multiple variables
@@ -942,8 +922,7 @@ atus_table_display <- atus_table |>
 
 kable(
   atus_table_display,
-  caption = "Summary statistics for adults in under-5 households, 
-  2018-2019 & 2021–2024",
+  caption = "Summary statistics for adults in under-5 households, 2018-2019 & 2021-2024",
   align = c("l", "r", "r")
 ) |>
   kable_styling(full_width = FALSE)
@@ -1020,7 +999,7 @@ primary_demo |>
 
 # Dollar Value of Unpaid Childcare
 
-To quantify the value of unpaid childcare, I will use the national hourly mean pay rate for childcare workers in 2024 obtained from the Bureau of Labor Statistics (BLS) from https://data.bls.gov/oesprofile/.gov.
+To quantify the value of unpaid childcare, I will use the national hourly mean pay rate for childcare workers in 2024 obtained from the Bureau of Labor Statistics (BLS) from the Occupational Employment and Wage Statistics program (https://www.bls.gov/oes/).
 
 Additionally, we can compare similar roles of the childcare worker such as preschool/kindergarten teachers and home health and personal care aides.
 
@@ -1050,6 +1029,17 @@ df_value
 
 The CPS notebook (`02_paid_childcare_cps.qmd`) needs the mean daily childcare hours of primary caregivers to compute the implied annual value of unpaid care. Rather than copying the number by hand, we write it to `data/processed/` here and read it back there, so the two notebooks can never drift out of sync.
 
+```{r}
+# Write primary-caregiver hours for the CPS notebook to read back
+dir.create(here::here("data", "processed"), showWarnings = FALSE, recursive = TRUE)
+
+# Column names match what 02_paid_childcare_cps.qmd reads
+df_value |>
+  dplyr::filter(group == "Primary") |>
+  dplyr::transmute(mean_cc_hrs = mean_hrs, se_cc_hrs = se_hrs) |>
+  saveRDS(here::here("data", "processed", "atus_primary_hours.rds"))
+```
+
 # Regression Analysis
 
 To further analyze the impact of various factors on unpaid childcare hours, I will conduct regression analyses using the survey design objects created earlier. This will allow me to control for multiple variables simultaneously and assess their individual contributions to childcare hours.
@@ -1062,9 +1052,9 @@ Variables to be used:
 
 - Race category
 
-- Employed Caregiver
+- Worked for pay on the diary day (work_today)
 
-- Family Income: low income (less than \$25,000), middle income (\$25,000 to \$59,000), high income (more than \$60,000).
+- Family income category: low (less than \$40,000), middle (\$40,000 to \$99,999), high (\$100,000 and above), as defined in the data preparation section.
 
 **Proportion of Family Income Categories among under-5 Households**
 
@@ -1219,82 +1209,82 @@ income_comp_primary_race <- svyby(
 income_comp_primary_race
 ```
 
-```{r}
-# Example regression model: childcare hours
-atus_reg_hours <- svyglm(
-  cc_total_hr ~ female + race_cat + employed_caregiver + faminc_cat,
-  design = design_primary,
-  na.action = na.omit
-)
-
-summary(atus_reg_hours)
-
-atus_reg_primary <- svyglm(
-  primary_caregiver ~ female + race_cat + work_today + faminc_cat,
-  design = design_primary,
-  family = quasibinomial(),
-  na.action = na.omit
-)
-
-summary(atus_reg_primary)
-
-atus_reg_income <- svyglm(
-  faminc_cat ~ female + race_cat + work_today,
-  design = design_primary,
-  family = quasibinomial(),
-  na.action = na.omit
-)
-
-summary(atus_reg_income)
-
-```
+**Check missing values before modeling**
 
 ```{r}
-
-# 1. Check faminc_cat in the raw atus:
-table(atus$faminc_cat, useNA = "ifany")
-
-# 2. Check faminc_cat in under-5 design: 
-svymean(~factor(faminc_cat), design_under5, na.rm = TRUE)
-
-# 3. Count NAs inside design_under5:
+# Count missing values in the model variables within under-5 households
 sapply(
   design_under5$variables[c("cc_total_hr", "female", "race_cat", "faminc_cat", "work_today")],
   function(x) sum(is.na(x))
 )
+```
 
-# 4. Refit regression:
+**Model 1: Childcare hours among adults in under-5 households**
+
+This is the main model. It estimates daily childcare hours by sex while adjusting for race/ethnicity, family income, and whether the respondent worked on the diary day.
+
+```{r}
 atus_reg_hours <- svyglm(
   cc_total_hr ~ female + race_cat + faminc_cat + work_today,
   design = design_under5,
   na.action = na.omit
 )
 
-atus_reg_hours_primary <- svyglm(
-  cc_total_hr ~ female + race_cat + work_today + faminc_cat,
-  design = design_primary,
-  na.action = na.omit
-)
-summary(atus_reg_hours_primary)
-
 nobs(atus_reg_hours)
 summary(atus_reg_hours)
+```
 
+**Interpretation:** After adjusting for employment, race/ethnicity, and family income, women in under-5 households provide about 1.7 more hours of childcare per day than men. Working on the diary day is the strongest predictor, associated with about 4.5 fewer hours of childcare.
+
+**Model 2: Same model without employment (for comparison)**
+
+Comparing this model with Model 1 shows how much of the income gap in childcare hours is explained by employment status.
+
+```{r}
 atus_reg_hours_nowork <- svyglm(
   cc_total_hr ~ female + race_cat + faminc_cat,
   design = design_under5,
   na.action = na.omit
 )
-summary(atus_reg_hours_nowork)
 
+summary(atus_reg_hours_nowork)
+```
+
+Income differences in childcare hours become much smaller once employment is added, which suggests employment, not income itself, is the main factor shaping how much childcare time adults provide.
+
+**Model 3: Childcare hours among primary caregivers only**
+
+```{r}
+atus_reg_hours_primary <- svyglm(
+  cc_total_hr ~ female + race_cat + work_today + faminc_cat,
+  design = design_primary,
+  na.action = na.omit
+)
+
+summary(atus_reg_hours_primary)
 ```
 
 # Visualizations
 
+```{r}
+# Shared color palette for race/ethnicity charts, and an output folder for figures
+race_palette <- c(
+  "White"                  = "#2C3E50",
+  "Black"                  = "#0E7C6B",
+  "Hispanic"               = "#E69F00",
+  "Asian/Pacific Islander" = "#56B4E9",
+  "Native American"        = "#CC79A7",
+  "Other/Multiracial"      = "#A0A7AD"
+)
+
+fig_dir <- here::here("output", "figures")
+dir.create(fig_dir, showWarnings = FALSE, recursive = TRUE)
+```
+
 **Average hours of childcare: Primary vs Employed Caregiver**
 
 ```{r}
-# assume df_hours already constructed with columns: group, period, mean, se
+# df_value (from the dollar valuation section) has columns: group, period, mean_hrs, se_hrs
 ggplot(df_value, aes(x = group, y = mean_hrs, fill = group)) +
   geom_col(position = "dodge", width = 0.7, col = "gray40") +
   geom_errorbar(aes(ymin = mean_hrs - 1.96*se_hrs,
@@ -1444,22 +1434,7 @@ ggplot(comp_long, aes(x = pct, y = race, fill = group)) +
 **Within each race, who is more likely to live with children under five?**
 
 ```{r}
-# Within each race: % in under-5 household
-under5_by_race_est <- svyby(
-  ~I(under5_hh),
-  ~race_cat,
-  design_all,
-  svymean,
-  na.rm.by = TRUE
-) |> as.data.frame()
-
-under5_by_race <- under5_by_race_est |>
-  dplyr::transmute(
-    race_cat   = as.character(race_cat),
-    pct_under5 = `I(under5_hh)TRUE` * 100,
-    se_under5  = se2 * 100
-  )
-
+# under5_by_race was created in the Descriptive Analysis section
 plot_df <- under5_by_race |>
   dplyr::rename(race = race_cat) |>
   dplyr::mutate(
@@ -1500,7 +1475,7 @@ ggplot(plot_df, aes(x = pct_under5, y = race, fill = race)) +
   ) +
   coord_cartesian(xlim = c(0, max(plot_df$upper) + 4))
 
-ggsave("fig3.png", width = 6.5, height = 3.2, dpi = 300)
+ggsave(file.path(fig_dir, "fig3.png"), width = 6.5, height = 3.2, dpi = 300)
 
 ```
 
@@ -1551,7 +1526,7 @@ ggplot(plot_df, aes(x = pct_primary, y = race, fill = race)) +
   ) +
   coord_cartesian(xlim = c(0, max(plot_df$upper) + 4))
 
-ggsave("fig4.png", width = 6.5, height = 3.2, dpi = 300)
+ggsave(file.path(fig_dir, "fig4.png"), width = 6.5, height = 3.2, dpi = 300)
 
 ```
 
@@ -1610,10 +1585,12 @@ ggplot(prop_df, aes(x = percent, y = race, fill = Sex)) +
     legend.position    = "bottom"
   )
 
-ggsave("fig2.png", width = 6.5, height = 3.2, dpi = 300)
+ggsave(file.path(fig_dir, "fig2.png"), width = 6.5, height = 3.2, dpi = 300)
 ```
 
-**Distribution of Childcare by Hours (raw hours)**
+**Distribution of Childcare Hours by Sex (raw, unweighted sample)**
+
+This boxplot uses the unweighted sample to show the spread of reported hours; the weighted means follow in the next chart.
 
 ```{r}
 atus_under5 <- subset(design_main, under5_hh)
@@ -1622,11 +1599,11 @@ atus_dat <- atus_under5$variables
 
 ggplot(atus_dat, aes(x = sex_category, y = cc_total_hr, fill = sex_category)) +
   geom_boxplot(width = 0.6, col = "gray40") +
-  coord_cartesian(ylim = c(0, 20)) + #limit y-axis to focus on main distribution)
+  coord_cartesian(ylim = c(0, 20)) + #limit y-axis to focus on the main distribution
   labs(
     x = "Sex",
-    y = "Childcare hours (per day",
-    title = "Distribution of Childcare Hours by Sex \n (under-5 Households, 2021-2024)") +
+    y = "Childcare hours (per day)",
+    title = "Distribution of Childcare Hours by Sex (Unweighted)\n(under-5 Households, 2018-2019 & 2021-2024)") +
   scale_fill_manual(values = c("Female" = "#2E3F50", "Male" = "#0E7C6B")) +
 theme_minimal(base_size = 12) +
   theme(
@@ -1679,7 +1656,7 @@ ggplot(avg_hr_df, aes(x = gender, y = childcare_hrs, fill = gender)) +
     legend.position    = "none"
   )
 
-ggsave("fig1.png", width = 6.5, height = 3.0, dpi = 300)
+ggsave(file.path(fig_dir, "fig1.png"), width = 6.5, height = 3.0, dpi = 300)
 ```
 
 **Distribution of Primary Caregivers by Sex, Worked Today, and Employed**
@@ -1804,16 +1781,7 @@ ggplot(worked_primary_sex,
 **Income by Race/Ethnicity for Primary Caregiver**
 
 ```{r}
-race_palette <- c(
-  "White"                  = "#2C3E50",   
-  "Black"                  = "#0E7C6B",   
-  "Hispanic"               = "#E69F00",   
-  "Asian/Pacific Islander" = "#56B4E9",   
-  "Native American"        = "#CC79A7",   
-  "Other/Multiracial"      = "#A0A7AD"    
-)
-
-race_plot_df <- race_comp_primary_inc_tidy %>%
+race_plot_df <- race_comp_primary_inc_tidy |>
   mutate(
     faminc_cat = factor(
       faminc_cat,
@@ -1857,6 +1825,6 @@ gg_race_income <- ggplot(race_plot_df, aes(y = faminc_cat, x = share, fill = rac
   guides(fill = guide_legend(nrow = 2, byrow = TRUE, title.position = "top"))
 
 gg_race_income
-ggsave("fig5.png", width = 6.5, height = 3.5, dpi = 300)
+ggsave(file.path(fig_dir, "fig5.png"), width = 6.5, height = 3.5, dpi = 300)
 
 ```
