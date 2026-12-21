@@ -23,7 +23,7 @@ Full project repository: https://github.com/katmrodriguez/Childcare-Undervaluati
 
 Childcare is an undervalued service in both unpaid (household labor) and paid work (childcare workforce). The two are closely connected: families supply time, while the childcare industry supplies services. The objective of this project is to estimate the dollar value of unpaid childcare and measure it against market pay for childcare workers, demonstrating that childcare is undervalued both within households and the childcare industry.
 
-**Research Question 1** What is the dollar value of unpaid childcare in families and what is the gender composition and socioeconomic background of unpaid/paid childcare work?
+**Research Question 1** What is the economic value of unpaid childcare, and does the time adults spend on childcare differ by gender, race/ethnicity, and family income?
 
 # Setup
 
@@ -77,7 +77,7 @@ Determining if replicate weights are within the data set that was downloaded.
 grep("^RWT06_", names(atus), value = TRUE)
 grep("^RWT20_", names(atus), value = TRUE)
 
-# 2. How many NAs in your main weights?
+# 2. How many NAs in the main weights?
 colSums(is.na(atus[, c("WT06", "WT20")]))
 
 # 3. Are any RWT06 / RWT20 columns non-numeric?
@@ -262,7 +262,7 @@ atus <- atus |>
 
 - When you compute a mean, R multiplies each person by their weight, then normalizes, so you get a population estimate, not just a simple average of the sample.
 
-- Thus, weights = \~WT06 is your base weight.
+- Thus, weights = \~WT06 is the base weight.
 
 **Important notes about replicate weights in ATUS:**
 
@@ -451,7 +451,6 @@ design_work_multitask <- subset(design_main, multitask_caregiver & work_today)
 # Employed primary caregivers (primary + worked today)
 design_main_empcaregiver <- subset(design_main, under5_hh & primary_caregiver
                                    & work_today)
-## or: & employed_caregiver if that's your combined flag
 ```
 
 # Descriptive Analysis
@@ -546,7 +545,7 @@ svymean(~factor(race_cat), design_under5, na.rm = TRUE)
 svymean(~factor(sex_category), design_under5, na.rm = TRUE)
 ```
 
-Baseline descriptive: all adults providing childcare with children under 18
+Baseline descriptive: childcare hours among all adults in the sample, and among adults who provided any childcare
 
 ```{r}
 #| output: false
@@ -561,7 +560,7 @@ svymean(~any_childcare, design_main, na.rm = TRUE)
 svymean(~cc_total_hr,  design_caregivers, na.rm = TRUE)
 ```
 
-Restricted to those with particular caregiving flags. Those parents with young kids that are not in school or other care options.
+Restricted to adults in under-5 households and the caregiver groups defined above.
 
 ```{r}
 #| output: false
@@ -675,7 +674,7 @@ svymean(~work_today, subset(design_primary, female), na.rm = TRUE)
 svymean(~work_today, subset(design_primary, male), na.rm = TRUE)
 ```
 
-Code below is the same question as above , but a different output format.
+The code below answers the same question as above, formatted as a table.
 
 ```{r}
 emp_rate_primary_sex <- svyby(~work_today,~sex_category, design_primary, 
@@ -1253,7 +1252,7 @@ summary(atus_reg_hours)
 
 **Model 2: Same model without employment (for comparison)**
 
-Comparing this model with Model 1 shows how much of the income gap in childcare hours is explained by employment status.
+Comparing this model with Model 1 shows how much of the gender gap in childcare hours is explained by employment status.
 
 ```{r}
 #| output: false
@@ -1708,7 +1707,7 @@ theme_minimal(base_size = 12) +
   )
 ```
 
-**Distribution of** **Childcare Hours by Sex (weighted)**
+**Distribution of Childcare Hours by Sex (weighted)**
 
 ```{r}
 avg_hr_df <- avg_hr_under5 |>

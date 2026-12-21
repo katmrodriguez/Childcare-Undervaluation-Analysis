@@ -268,7 +268,7 @@ window.Quarto = {
 <section id="introduction" class="level1" data-number="2">
 <h1 data-number="2"><span class="header-section-number">2</span> Introduction</h1>
 <p>Childcare is an undervalued service in both unpaid (household labor) and paid work (childcare workforce). The two are closely connected: families supply time, while the childcare industry supplies services. The objective of this project is to estimate the dollar value of unpaid childcare and measure it against market pay for childcare workers, demonstrating that childcare is undervalued both within households and the childcare industry.</p>
-<p><strong>Research Question 1</strong> What is the dollar value of unpaid childcare in families and what is the gender composition and socioeconomic background of unpaid/paid childcare work?</p>
+<p><strong>Research Question 1</strong> What is the economic value of unpaid childcare, and does the time adults spend on childcare differ by gender, race/ethnicity, and family income?</p>
 </section>
 <section id="setup" class="level1" data-number="3">
 <h1 data-number="3"><span class="header-section-number">3</span> Setup</h1>
@@ -455,7 +455,7 @@ window.Quarto = {
 <ul>
 <li><p>Weights such as WT06 and WT20, is a probability weight saying how many people in the population this respondent represents. Each row has a person weight called WT06 or WT20. ATUS is a sample, not everyone in the USA is in it.</p></li>
 <li><p>When you compute a mean, R multiplies each person by their weight, then normalizes, so you get a population estimate, not just a simple average of the sample.</p></li>
-<li><p>Thus, weights = ~WT06 is your base weight.</p></li>
+<li><p>Thus, weights = ~WT06 is the base weight.</p></li>
 </ul>
 <p><strong>Important notes about replicate weights in ATUS:</strong></p>
 <ul>
@@ -619,8 +619,7 @@ window.Quarto = {
 <span id="cb16-18"><a href="#cb16-18" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb16-19"><a href="#cb16-19" aria-hidden="true" tabindex="-1"></a><span class="co"># Employed primary caregivers (primary + worked today)</span></span>
 <span id="cb16-20"><a href="#cb16-20" aria-hidden="true" tabindex="-1"></a>design_main_empcaregiver <span class="ot">&lt;-</span> <span class="fu">subset</span>(design_main, under5_hh <span class="sc">&amp;</span> primary_caregiver</span>
-<span id="cb16-21"><a href="#cb16-21" aria-hidden="true" tabindex="-1"></a>                                   <span class="sc">&amp;</span> work_today)</span>
-<span id="cb16-22"><a href="#cb16-22" aria-hidden="true" tabindex="-1"></a><span class="do">## or: &amp; employed_caregiver if that's your combined flag</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb16-21"><a href="#cb16-21" aria-hidden="true" tabindex="-1"></a>                                   <span class="sc">&amp;</span> work_today)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 </section>
@@ -777,7 +776,7 @@ window.Quarto = {
 <span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a><span class="co">#Distribution of sex among caregivers with children under 5</span></span>
 <span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a><span class="fu">svymean</span>(<span class="sc">~</span><span class="fu">factor</span>(sex_category), design_under5, <span class="at">na.rm =</span> <span class="cn">TRUE</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<p>Baseline descriptive: all adults providing childcare with children under 18</p>
+<p>Baseline descriptive: childcare hours among all adults in the sample, and among adults who provided any childcare</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="co">#Weighted means</span></span>
 <span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="fu">svymean</span>(<span class="sc">~</span>cc_total_hr, design_main, <span class="at">na.rm =</span> <span class="cn">TRUE</span>) <span class="co">#Clean headline number</span></span>
@@ -789,7 +788,7 @@ window.Quarto = {
 <span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a><span class="co">#Among caregivers only</span></span>
 <span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a><span class="fu">svymean</span>(<span class="sc">~</span>cc_total_hr,  design_caregivers, <span class="at">na.rm =</span> <span class="cn">TRUE</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<p>Restricted to those with particular caregiving flags. Those parents with young kids that are not in school or other care options.</p>
+<p>Restricted to adults in under-5 households and the caregiver groups defined above.</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="co">#Proportion of households with under 5 child</span></span>
 <span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>prop_un5 <span class="ot">&lt;-</span> <span class="fu">svymean</span>(<span class="sc">~</span>under5_hh, design_main)</span>
@@ -887,7 +886,7 @@ window.Quarto = {
 <span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a><span class="co">#Male primary caregivers who worked today</span></span>
 <span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a><span class="fu">svymean</span>(<span class="sc">~</span>work_today, <span class="fu">subset</span>(design_primary, male), <span class="at">na.rm =</span> <span class="cn">TRUE</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<p>Code below is the same question as above , but a different output format.</p>
+<p>The code below answers the same question as above, formatted as a table.</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb26"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a>emp_rate_primary_sex <span class="ot">&lt;-</span> <span class="fu">svyby</span>(<span class="sc">~</span>work_today,<span class="sc">~</span>sex_category, design_primary, </span>
 <span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a>                              svymean, <span class="at">na.rm =</span> <span class="cn">TRUE</span>)<span class="sc">|&gt;</span></span>
@@ -1735,7 +1734,7 @@ window.Quarto = {
 </div>
 <p><strong>Interpretation:</strong> After adjusting for employment, race/ethnicity, and family income, women in under-5 households provide about 1.7 more hours of childcare per day than men. Working on the diary day is the strongest predictor, associated with about 4.5 fewer hours of childcare.</p>
 <p><strong>Model 2: Same model without employment (for comparison)</strong></p>
-<p>Comparing this model with Model 1 shows how much of the income gap in childcare hours is explained by employment status.</p>
+<p>Comparing this model with Model 1 shows how much of the gender gap in childcare hours is explained by employment status.</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb52"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb52-1"><a href="#cb52-1" aria-hidden="true" tabindex="-1"></a>atus_reg_hours_nowork <span class="ot">&lt;-</span> <span class="fu">svyglm</span>(</span>
 <span id="cb52-2"><a href="#cb52-2" aria-hidden="true" tabindex="-1"></a>  cc_total_hr <span class="sc">~</span> female <span class="sc">+</span> race_cat <span class="sc">+</span> faminc_cat,</span>
@@ -2310,7 +2309,7 @@ Table&nbsp;1: Survey-weighted linear regression of daily childcare hours (ATUS 2
 </div>
 </div>
 </div>
-<p><strong>Distribution of</strong> <strong>Childcare Hours by Sex (weighted)</strong></p>
+<p><strong>Distribution of Childcare Hours by Sex (weighted)</strong></p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb66"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb66-1"><a href="#cb66-1" aria-hidden="true" tabindex="-1"></a>avg_hr_df <span class="ot">&lt;-</span> avg_hr_under5 <span class="sc">|&gt;</span></span>
 <span id="cb66-2"><a href="#cb66-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as.data.frame</span>() <span class="sc">|&gt;</span></span>
