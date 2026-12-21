@@ -696,6 +696,7 @@ emp_rate_primary_sex_table <- emp_rate_primary_sex |>
 
 kable(
   emp_rate_primary_sex_table,
+  row.names = FALSE,
   caption = "Employment rate among primary caregivers (under-5 households, 2018-2019 & 2021-2024), by sex",
   align = c("l", "r", "r")
 ) |>
@@ -756,6 +757,7 @@ emp_rate_primary_race_tb <- emp_rate_primary_race |>
 
 kable(
   emp_rate_primary_race_tb,
+  row.names = FALSE,
   caption = "Employment Rate among Primary Caregivers (2018-2019 & 2021-2024), by Race/Ethnicity",
   align = c("l", "r", "r")
 ) |>
@@ -772,6 +774,7 @@ emp_rate_prim_sex_race_tb <- emp_rate_prim_race_sex |>
 
 kable(
   emp_rate_prim_sex_race_tb,
+  row.names = FALSE,
   caption = "Employment Rate among Primary Caregivers (2018-2019 & 2021-2024), by Race/Ethnicity and Gender",
   align = c("l", "r", "r")
 ) |>
