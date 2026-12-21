@@ -732,7 +732,7 @@ gg_race_occ <- ggplot(race_comp_long, aes(x = occ_group, y = pct, fill = race)) 
   )
 
 gg_race_occ
-ggsave(file.path(fig_dir, "fig_race_occupation.png"), gg_race_occ,
+ggsave(file.path(fig_dir, "fig7.png"), gg_race_occ,
        width = 6.5, height = 3.8, dpi = 300)
 ```
 
@@ -873,5 +873,5 @@ ggplot(valuation_df, aes(x = group, y = annual_value_k, fill = group)) +
     legend.position    = "none"
   )
 
-ggsave(file.path(fig_dir, "fig7.png"), width = 6.5, height = 3.0, dpi = 300)
+ggsave(file.path(fig_dir, "fig8.png"), width = 6.5, height = 3.0, dpi = 300)
 ```
