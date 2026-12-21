@@ -430,6 +430,59 @@ summary(cps_reg_cc)
 
 **Limitation:** INCWAGE refers to the previous calendar year (2022), while OCC describes the current job. Some workers may have changed occupations between years; `OCCLY` (occupation last year) could be used in future revisions to align the two.
 
+**Model 4: Likelihood of working in childcare by race/ethnicity**
+
+The race composition results describe who makes up the childcare workforce, but larger groups will naturally make up a larger share of any occupation. To account for group size, this model estimates how likely workers in each race/ethnicity group are to work in childcare, compared to White workers.
+
+```{r}
+#| output: false
+# Share of each group's workers who are childcare workers
+svyby(
+  ~childcare_worker,
+  ~race_cat,
+  design_cps,
+  svymean,
+  na.rm = TRUE
+)
+```
+
+```{r}
+#| output: false
+# Survey-weighted logistic regression: likelihood of working in childcare
+cc_likelihood <- svyglm(
+  childcare_worker ~ race_cat,
+  design = design_cps,
+  family = quasibinomial()
+)
+
+summary(cc_likelihood)
+```
+
+```{r}
+# Odds ratios with 95% confidence intervals
+cc_or_tbl <- broom::tidy(cc_likelihood, exponentiate = TRUE, conf.int = TRUE) |>
+  dplyr::filter(term != "(Intercept)") |>
+  dplyr::mutate(
+    term         = sub("^race_cat", "", term),
+    `Odds ratio` = sprintf("%.2f", estimate),
+    `95% CI`     = sprintf("%.2f to %.2f", conf.low, conf.high),
+    `p-value`    = ifelse(p.value < 0.001, "< 0.001", sprintf("%.3f", p.value))
+  ) |>
+  dplyr::select(`Race/ethnicity` = term, `Odds ratio`, `95% CI`, `p-value`)
+
+# Format into a table
+kable(
+  cc_or_tbl,
+  caption = "Likelihood of working in childcare by race/ethnicity, compared to White workers (CPS ASEC 2023)",
+  align   = c("l", "r", "r", "r")
+) |>
+  kable_styling(full_width = FALSE) |>
+  column_spec(2:4, extra_css = "white-space: nowrap;", include_thead = TRUE) |>
+  footnote(general = "Survey-weighted logistic regression with replicate-weight standard errors. Because working in childcare is rare (under 1% of workers in every group), odds ratios are close to relative likelihoods.")
+```
+
+**Interpretation:** Hispanic and Black workers are each about 1.6 to 1.7 times as likely as White workers to work in childcare, and both differences are statistically significant. Estimates for Native American and Other/Multiracial workers are large but very imprecise, reflecting the small number of childcare workers in these groups (4 and 9 in the sample), and are not interpreted.
+
 # Summary Table
 
 **Key Statistics by Occupation**
@@ -639,9 +692,24 @@ race_comp_long <- race_comp |>
   ) |>
   mutate(race = factor(race, levels = race_levels))
 
-ggplot(race_comp_long, aes(x = occ_group, y = pct, fill = race)) +
+# Label segments of 5% or more; dark text on light fills, white text on dark fills
+label_colors <- c(
+  "White" = "white", "Black" = "white", "Hispanic" = "gray10",
+  "Asian/Pacific Islander" = "gray10", "Native American" = "gray10",
+  "Other/Multiracial" = "gray10"
+)
+
+gg_race_occ <- ggplot(race_comp_long, aes(x = occ_group, y = pct, fill = race)) +
   geom_col(position = position_stack(reverse = TRUE),
            color = "white", linewidth = 0.3, width = 0.7) +
+  geom_text(
+    aes(label = ifelse(pct >= 5, sprintf("%.1f%%", pct), ""), color = race),
+    position = position_stack(vjust = 0.5, reverse = TRUE),
+    fontface = "bold",
+    size = 3.2,
+    show.legend = FALSE
+  ) +
+  scale_color_manual(values = label_colors, guide = "none") +
   scale_fill_manual(values = race_palette, name = "Race/Ethnicity") +
   scale_x_discrete(labels = scales::label_wrap(14)) +
   scale_y_continuous(labels = scales::percent_format(scale = 1),
@@ -663,6 +731,9 @@ ggplot(race_comp_long, aes(x = occ_group, y = pct, fill = race)) +
     legend.key.size    = unit(0.4, "cm")
   )
 
+gg_race_occ
+ggsave(file.path(fig_dir, "fig_race_occupation.png"), gg_race_occ,
+       width = 6.5, height = 3.8, dpi = 300)
 ```
 
 **Mean Wages by Occupation and Sex**
